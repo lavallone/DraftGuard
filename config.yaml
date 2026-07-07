@@ -1,0 +1,27 @@
+rivista:
+  pattern_numero: '(\d+)\s*[/\-–]\s*(\d{4})'
+ruoli: ["Ing.", "Arch.", "Dott.", "Prof.", "Geom.", "P.I."]
+soglie:
+  titolo: 93
+  autore: 95
+  campi_articolo: 95        # Revisionato da / Commissione
+  frase_ok: 96
+  frase_warning: 85
+  frase_min_len: 25
+  phash_match: 10
+  phash_nomatch: 25
+  orb_min_inliers: 12
+soglie_ocr:                 # override (piu' lasche) per pagine ricostruite via OCR
+  titolo: 70
+  autore: 80
+  campi_articolo: 80
+  frase_ok: 90
+  frase_warning: 75
+didascalie:
+  pattern: '^(fig(ura)?|tab(ella)?|foto|formula)\.?\s*\d+'
+  distanza_max_pt: 40
+ocr:
+  engine: winocr            # none | winocr | tesseract | unlimited-ocr | claude
+  lingua: it                # language pack Windows richiesto per winocr
+llm:
+  triage: false
