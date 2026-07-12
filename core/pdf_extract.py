@@ -28,6 +28,25 @@ _OCR_GAP_FACTOR = 1.8      # salto verticale che chiude un blocco OCR
 _OCR_SIZE_FACTOR = 1.4     # cambio di corpo che chiude un blocco OCR
 
 
+def page_image_coverage(fpage: "fitz.Page") -> float:
+    """Frazione dell'area di pagina coperta da immagini raster."""
+    page_area = fpage.rect.width * fpage.rect.height
+    if page_area <= 0:
+        return 0.0
+    covered = 0.0
+    for info in fpage.get_image_info():
+        rect = fitz.Rect(info["bbox"]) & fpage.rect
+        covered += max(0.0, rect.width * rect.height)
+    return min(covered / page_area, 1.0)
+
+
+def is_raster_page(fpage: "fitz.Page") -> bool:
+    """Pagina rasterizzata (bozza scansionata/appiattita): coperta per
+    almeno meta' da immagini. E' il criterio unico usato dal fallback OCR,
+    dal rilevamento diagnostico e dall'harness di valutazione."""
+    return page_image_coverage(fpage) >= _OCR_MIN_IMG_COVERAGE
+
+
 @dataclass
 class TextBlock:
     text: str
@@ -98,7 +117,9 @@ def _group_ocr_lines(ocr_lines, zoom: float, page_width: float) -> list[dict]:
             col_jump = abs(x0 - current["bbox"][0]) > _OCR_COL_TOLERANCE
             size_jump = (max(line["h"], current["last_h"])
                          > _OCR_SIZE_FACTOR * min(line["h"], current["last_h"]))
-            if col_jump or size_jump or gap > _OCR_GAP_FACTOR * current["last_h"] or gap < -line["h"]:
+            gap_jump = (gap > _OCR_GAP_FACTOR * current["last_h"]
+                        or gap < -line["h"])
+            if col_jump or size_jump or gap_jump:
                 starts_new = True
         if starts_new:
             current = {"text": line["text"], "bbox": line["bbox"],
@@ -161,7 +182,7 @@ class PdfDoc:
                 for s in spans:
                     if s["text"].strip():
                         sized_texts.append((s["size"], s["text"]))
-            text = "\n".join(l for l in lines if l)
+            text = "\n".join(line for line in lines if line)
             if not text.strip():
                 continue
             raw_blocks.append({"bbox": tuple(block["bbox"]), "text": text})
@@ -175,8 +196,7 @@ class PdfDoc:
         # lascerebbe il contenuto editoriale reale (l'immagine) non
         # verificato. I blocchi OCR si aggiungono a quelli nativi, non li
         # sostituiscono.
-        if (self.ocr_engine is not None
-                and self._image_coverage(fpage) >= _OCR_MIN_IMG_COVERAGE):
+        if self.ocr_engine is not None and is_raster_page(fpage):
             # cache=False: il raster ad alta risoluzione serve solo all'OCR,
             # tenerlo in cache costerebbe ~1 GB di RAM su una bozza intera
             ocr_lines = self.ocr_engine.ocr_lines(
@@ -210,17 +230,6 @@ class PdfDoc:
             pos += len(block.norm) + 1
         page.norm_text = " ".join(parts)
         return page
-
-    def _image_coverage(self, fpage) -> float:
-        """Frazione dell'area di pagina coperta da immagini raster."""
-        page_area = fpage.rect.width * fpage.rect.height
-        if page_area <= 0:
-            return 0.0
-        covered = 0.0
-        for info in fpage.get_image_info():
-            rect = fitz.Rect(info["bbox"]) & fpage.rect
-            covered += max(0.0, rect.width * rect.height)
-        return min(covered / page_area, 1.0)
 
     def page_has_images(self, page_no: int) -> bool:
         return bool(self.doc[page_no - 1].get_image_info())

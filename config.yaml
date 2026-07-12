@@ -21,7 +21,12 @@ didascalie:
   pattern: '^(fig(ura)?|tab(ella)?|foto|formula)\.?\s*\d+'
   distanza_max_pt: 40
 ocr:
-  engine: winocr            # none | winocr | tesseract | unlimited-ocr | claude
-  lingua: it                # language pack Windows richiesto per winocr
+  # auto: usa unlimited-ocr se c'e' una GPU NVIDIA e il server risponde,
+  # altrimenti winocr (Windows). Forzare un engine specifico se serve.
+  engine: auto               # auto | none | winocr | tesseract | unlimited-ocr | claude
+  lingua: it                 # language pack Windows richiesto per winocr
+  unlimited_ocr_url: http://localhost:8000/v1   # server vLLM/SGLang OpenAI-compatibile
+  unlimited_ocr_model: unlimited-ocr
+  unlimited_ocr_timeout: 60  # secondi per pagina (chiamata vision)
 llm:
   triage: false

@@ -19,11 +19,10 @@ import re
 
 from rapidfuzz import fuzz
 
-from core.config import Config
+from core.config import Config, SoglieCfg
 from core.findings import FindingCollector
 from core.normalize import normalize
-from core.parse_articolo import (COMMISSIONE_RE, REVISIONATO_RE,
-                                 ArticleSource)
+from core.parse_articolo import COMMISSIONE_RE, REVISIONATO_RE, ArticleSource
 from core.parse_indice import IndexEntry
 from core.pdf_extract import PdfDoc, PdfPage
 from core.segment import ArticleRange
@@ -58,7 +57,7 @@ def _body_paragraphs(entry: IndexEntry, source: ArticleSource,
     (celle di tabella numeriche: troppi falsi match)."""
     caption_re = re.compile(config.didascalie.pattern, re.IGNORECASE)
     min_len = config.soglie.frase_min_len
-    excluded = {normalize(l) for l in source.author_lines}
+    excluded = {normalize(line) for line in source.author_lines}
     excluded.add(normalize(entry.title))
     for value in (source.title_guess, source.revisionato_da,
                   source.commissione):
@@ -101,8 +100,7 @@ def check_c2(entry: IndexEntry, source: ArticleSource, rng: ArticleRange,
         nonlocal missing_group
         if not missing_group:
             return
-        first, last = missing_group[0], missing_group[-1]
-        head = _snippet(body[first])
+        head = _snippet(body[missing_group[0]])
         n = len(missing_group)
         label = "paragrafo" if n == 1 else f"blocco di {n} paragrafi"
         findings.add(
@@ -129,7 +127,7 @@ def check_c2(entry: IndexEntry, source: ArticleSource, rng: ArticleRange,
 
 
 def _check_sentences(article_no: int, para: str, para_match: Match,
-                     pages: list[PdfPage], soglie,
+                     pages: list[PdfPage], soglie: SoglieCfg,
                      findings: FindingCollector) -> None:
     sentences = split_sentences(para)
     if len(sentences) <= 1 and para_match.score >= soglie.frase_ok:

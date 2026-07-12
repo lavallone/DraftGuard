@@ -138,3 +138,57 @@ def test_clean_draft_has_no_errors(tmp_path, config):
     result = run_checks(materiale, pdf_path, config=config)
     errors = [f for f in result.findings if f.severity == "ERROR"]
     assert errors == []
+
+
+def test_photo_override_exclude(tmp_path, config):
+    """Un'immagine esclusa nella validazione sparisce da entrambi gli elenchi."""
+    from core.ingest import scan_material
+    from core.pipeline import _apply_photo_overrides
+
+    materiale = tmp_path / "materiale"
+    art1 = materiale / "01_Acciaio"
+    (art1 / "immagini").mkdir(parents=True)
+    make_indice_docx(materiale / "Indice.docx",
+                     entries=[(TITLE_1, "Ing. Giovanni Zapparrata")])
+    make_articolo_docx(art1 / "articolo.docx", TITLE_1,
+                       "Ing. Giovanni Zapparrata", paragraphs=[P1])
+    img = art1 / "immagini" / "fig1.png"
+    img.write_bytes(b"\x89PNG\r\n\x1a\n")
+
+    material = scan_material(materiale)
+    assert material.articles[0].content_images == [img]
+    _apply_photo_overrides(material, {str(img): "exclude"})
+    assert material.articles[0].content_images == []
+    assert material.articles[0].author_photos == []
+
+
+def test_indice_override_replaces_parsed_indice(tmp_path, config):
+    """L'indice corretto dall'utente nella validazione vince su Indice.docx:
+    con un titolo sbagliato nel docx dell'indice ma corretto nell'override,
+    l'articolo aggancia e non ci sono ERROR."""
+    from core.parse_indice import Author, IndexEntry, Indice
+
+    materiale = tmp_path / "materiale"
+    art1 = materiale / "01_Acciaio"
+    art1.mkdir(parents=True)
+    make_indice_docx(materiale / "Indice.docx", numero="2/2026",
+                     entries=[("Titolo completamente sbagliato nel file",
+                               "Ing. Giovanni Zapparrata")])
+    make_articolo_docx(art1 / "articolo.docx", TITLE_1,
+                       "Ing. Giovanni Zapparrata", paragraphs=[P1, P2])
+    pdf_path = tmp_path / "bozza.pdf"
+    make_pdf(pdf_path, [
+        {"title": TITLE_1, "author": "Ing. Giovanni Zapparrata",
+         "body": [P1, P2], "footer": "Rivista 2/2026"},
+    ])
+
+    corrected = Indice(numero="2", anno="2026", entries=[IndexEntry(
+        article_no=1, title=TITLE_1,
+        authors=[Author(role="Ing.", name="Giovanni Zapparrata",
+                        raw="Ing. Giovanni Zapparrata")],
+    )])
+    result = run_checks(materiale, pdf_path, config=config,
+                        indice_override=corrected)
+    assert result.ranges[1].start == 1
+    assert [f for f in result.findings if f.severity == "ERROR"] == []
+    assert result.indice.entries[0].title == TITLE_1

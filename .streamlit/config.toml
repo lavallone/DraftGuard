@@ -1,0 +1,15 @@
+# Tema DraftGuard: blu scudo + ambra dei finding
+[theme]
+primaryColor = "#F5A623"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F2F5F8"
+textColor = "#16324F"
+font = "sans serif"
+
+[browser]
+gatherUsageStats = false
+
+[server]
+# limite di upload della bozza PDF: le bozze rasterizzate a piena pagina
+# possono superare abbondantemente i 200 MB di default di Streamlit
+maxUploadSize = 500

@@ -56,3 +56,27 @@ def test_no_mismatch_when_indice_title_matches(tmp_path, config: Config):
 
     assert ranges[1].start == 1
     assert not any(f.check == "C1_TITOLO" for f in findings.items)
+
+
+def test_anchor_via_header_fields_no_false_mismatch(tmp_path, config: Config):
+    """Caso R2_25 art. 4: il titolo in bozza e' illeggibile all'OCR, ma i
+    campi d'intestazione (commissione) agganciano l'articolo. Deve
+    agganciare SENZA emettere un falso C1_TITOLO."""
+    commissione = "Commissione protezione civile e rischio idrogeologico"
+    pdf_path = make_pdf(tmp_path / "bozza.pdf", [
+        # niente titolo leggibile: solo l'intestazione con la commissione
+        {"body": [f"A cura di: Ing. Rossi   Commissione: {commissione}", BODY]},
+    ])
+    entries = [IndexEntry(article_no=1, title=TITLE_INDICE)]
+
+    pdf = PdfDoc(pdf_path)
+    findings = FindingCollector()
+    ranges = segment(pdf, entries, config, findings,
+                     alt_titles=None,
+                     anchor_texts={1: [commissione]})
+    pdf.close()
+
+    assert ranges[1].start == 1  # agganciato via commissione
+    assert not any(f.check == "C1_TITOLO" for f in findings.items)
+    assert not any(f.check == "SEGMENTAZIONE" and f.severity == "ERROR"
+                   for f in findings.items)

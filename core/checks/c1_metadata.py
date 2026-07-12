@@ -17,7 +17,7 @@ import re
 
 from rapidfuzz import fuzz
 
-from core.config import Config
+from core.config import Config, SoglieCfg
 from core.findings import FindingCollector
 from core.normalize import canon_role, normalize
 from core.parse_articolo import ArticleSource
@@ -50,9 +50,18 @@ def check_c1(entry: IndexEntry, source: ArticleSource | None,
 
     # --- 1. Titolo -------------------------------------------------------
     # il titolo puo' stare ovunque nella testata del docx (dopo "A cura di:",
-    # autori, campi): si confronta col paragrafo piu' simile tra i primi 10
+    # autori, campi): si confronta col paragrafo piu' simile tra i primi 10.
+    # La finestra si allarga fino a includere il title_guess di
+    # parse_articolo.py se questo cade oltre il decimo paragrafo (testate
+    # con molti autori/campi spingono il titolo vero piu' in la').
     if source is not None and source.paragraphs:
         head = source.paragraphs[:10]
+        if source.title_guess and source.title_guess not in head:
+            try:
+                idx = source.paragraphs.index(source.title_guess)
+                head = source.paragraphs[:idx + 1]
+            except ValueError:
+                pass
         best_score, best_para = max(
             ((fuzz.token_sort_ratio(norm_title, normalize(p)), p)
              for p in head), key=lambda t: t[0])
@@ -110,7 +119,7 @@ def check_c1(entry: IndexEntry, source: ArticleSource | None,
 
 def _check_author(article_no: int, author: Author,
                   source: ArticleSource | None, pages: list[PdfPage],
-                  ocr_mode: bool, soglie, config: Config,
+                  ocr_mode: bool, soglie: SoglieCfg, config: Config,
                   findings: FindingCollector) -> None:
     norm_name = normalize(author.name)
 
@@ -252,7 +261,7 @@ def _check_role_docx(article_no: int, author: Author, source: ArticleSource,
 
 def _check_field(article_no: int, check_id: str, label: str,
                  value: str | None, pages: list[PdfPage], ocr_mode: bool,
-                 soglie, findings: FindingCollector) -> None:
+                 soglie: SoglieCfg, findings: FindingCollector) -> None:
     if not value:
         return
     soglia = soglie.campi_articolo

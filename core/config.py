@@ -40,8 +40,13 @@ class DidascalieCfg(BaseModel):
 
 
 class OcrCfg(BaseModel):
-    engine: str = "none"  # none | winocr | tesseract | unlimited-ocr | claude
+    # auto: usa unlimited-ocr se c'e' una GPU NVIDIA e il server risponde,
+    # altrimenti winocr (Windows) — vedi ocr/fallback.py:get_engine
+    engine: str = "none"  # auto | none | winocr | tesseract | unlimited-ocr | claude
     lingua: str = "it"
+    unlimited_ocr_url: str = "http://localhost:8000/v1"
+    unlimited_ocr_model: str = "unlimited-ocr"
+    unlimited_ocr_timeout: float = 60.0  # secondi, per pagina (chiamata vision)
 
 
 class LlmCfg(BaseModel):

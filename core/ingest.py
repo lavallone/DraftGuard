@@ -23,6 +23,11 @@ _FOLDER_NO_RE = re.compile(r"^(\d+)")
 _AUX_DOCX_RE = re.compile(r"didascalie|foto[_ ]?autori|strilli", re.IGNORECASE)
 
 
+def is_aux_docx(path: Path) -> bool:
+    """Docx di corredo (didascalie, foto autori, strilli), non l'articolo."""
+    return bool(_AUX_DOCX_RE.search(path.stem))
+
+
 class ArticleFolder(BaseModel):
     article_no: int
     name: str
@@ -73,8 +78,7 @@ def scan_material(root: str | Path) -> Material:
         )
         # se escludendo i docx ausiliari (didascalie, foto autori...) resta
         # un solo candidato, e' l'articolo: niente richiesta all'utente
-        primary = [p for p in docx_candidates
-                   if not _AUX_DOCX_RE.search(p.stem)]
+        primary = [p for p in docx_candidates if not is_aux_docx(p)]
         auto_docx = (primary[0] if len(primary) == 1
                      else docx_candidates[0] if len(docx_candidates) == 1
                      else None)

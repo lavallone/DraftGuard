@@ -25,7 +25,7 @@ c'è, è spento), packaging/distribuzione.
 ## 2. Architettura effettiva
 
 ```
-app.py                     Frontend Streamlit (4 zone: input, mapping, esecuzione, risultati)
+app.py                     Frontend Streamlit (ingressi → validazione materiale → verifica → risultati)
 config.yaml                Soglie, ruoli, pattern, feature flag — vedi §4
 core/
   normalize.py             Unica funzione di normalizzazione testo (NFKC, legature, apostrofi,
@@ -206,15 +206,37 @@ basa **solo sulla copertura immagini**: se la pagina è per metà o più
 coperta da raster, l'OCR scatta comunque, a prescindere da quanto testo
 nativo (commenti compresi) sia già presente.
 
-Engine implementato: **`winocr`** (Windows.Media.Ocr via `pip install
+Engine implementati: **`winocr`** (Windows.Media.Ocr via `pip install
 winocr`) — nessun binario esterno, CPU, ~0.7s/pagina a zoom 3, qualità buona
 sul corpo testo (quasi perfetta), sistematicamente imprecisa sui titoli in
-font display. Con `ocr.engine: none`, `detect_ocr_cases` segnala comunque le
-pagine non verificabili invece di processarle silenziosamente in errore.
+font display — e **`unlimited-ocr`** (2026-07-14): client HTTP verso un
+server OpenAI-compatibile (vLLM/SGLang locale con GPU NVIDIA, come previsto
+dalla specifica §5), interrogato con una chat completion contenente
+l'immagine e un prompt che chiede esplicitamente testo+bbox in **JSON**
+(`{"lines": [{"text": ..., "bbox": [x0,y0,x1,y1]}, ...]}`) — bypassa
+l'incertezza sul formato nativo di "grounding" del modello, che la
+specifica lasciava aperto ("token di grounding", senza contratto preciso).
+`UnlimitedOcrEngine._parse_lines` gestisce sia risposta JSON pura sia
+avvolta in un blocco ` ```json `, e scarta silenziosamente righe malformate
+(bbox incompleto, testo vuoto) invece di far fallire l'intera pagina.
 
-**Limite importante**: `winocr` è Windows-only (usa un'API di sistema
-Windows 10/11). Su altre piattaforme l'unica via resta `tesseract` o
-`claude` (visione), non ancora agganciati (vedi §5).
+**Selezione automatica (`ocr.engine: auto`, ora il default)**: `get_engine`
+rileva la GPU NVIDIA via `nvidia-smi -L` (nessuna dipendenza extra,
+`shutil.which` + `subprocess`, timeout 3s) e la raggiungibilità del server
+via `GET {base_url}/models` (timeout 2s). Se entrambi sono veri usa
+`unlimited-ocr`; altrimenti ripiega su `winocr` (Windows) o su nessun
+engine (altre piattaforme, con l'avviso di `detect_ocr_cases`). Un engine
+esplicito (`winocr` o `unlimited-ocr` diretti in config) salta questi
+controlli — utile per chi sa già che il server è attivo. Con `ocr.engine:
+none`, `detect_ocr_cases` segnala comunque le pagine non verificabili
+invece di processarle silenziosamente in errore.
+
+**Limite residuo**: `winocr` resta Windows-only; su Linux/Mac senza GPU
+l'unica via è `tesseract`, non ancora agganciato (vedi §5). Il default
+`auto` su questa macchina di sviluppo (niente GPU NVIDIA) ripiega
+correttamente su `winocr` — verificato con test che mockano
+`_has_nvidia_gpu`/`_unlimited_ocr_reachable` (nessun modo di testare il
+percorso reale senza un server vLLM/SGLang attivo).
 
 ### 3.7 C3 — Immagini (`core/checks/c3_immagini.py`)
 Pipeline pHash → ORB con omografia RANSAC → template matching multi-scala
@@ -225,6 +247,93 @@ tra una figura del materiale e una striscia di pagina intera (l'unità
 minima disponibile quando non c'è testo nativo a delimitare i bbox) non dà
 la stessa certezza del confronto contro un'immagine con bbox preciso
 estratta da un PDF con testo nativo.
+
+### 3.8 Step di validazione del materiale (UI, 2026-07-12)
+Prima della verifica, la UI impone una **validazione visiva della base**:
+per ogni articolo una scheda con titolo dell'indice (modificabile,
+confrontato in tempo reale col titolo del docx), autori e ruoli in tabella
+editabile (righe aggiungibili/eliminabili), gallerie di anteprime per foto
+autori e immagini con riclassificazione (`contenuto ↔ foto autore`) ed
+**esclusione** per singola immagine, ricaricamento file direttamente nella
+cartella materiale (stesso nome = sostituzione), e un suggerimento
+automatico cognome↔nome-file che segnala gli autori senza foto. La verifica
+si abilita solo quando tutti gli articoli sono spuntati come validati.
+
+Lato pipeline questo si appoggia a due estensioni di `run_checks`:
+`indice_override` (un `Indice` già corretto dall'utente, che sostituisce il
+parsing di `Indice.docx`) e il valore `"exclude"` in `photo_overrides`
+(l'immagine sparisce da entrambi gli elenchi e non viene controllata).
+Razionale: le correzioni dell'utente non toccano mai i file del materiale
+(tranne gli upload espliciti) — vivono nella sessione e vincono sul parsing.
+
+**Esploratore file (2026-07-13).** Sia sull'intera cartella materiale sia su
+ogni singola cartella articolo, un pannello mostra l'albero testuale
+completo (icone per tipo, dimensione file) e un selettore con anteprima:
+i `.docx` sono renderizzati in HTML fedele a Word via **mammoth**
+(immagini incorporate come data URI, grassetto/corsivo/tabelle preservati),
+le immagini a piena dimensione, gli altri file solo scaricabili. Nota
+implementativa: Streamlit non permette `st.expander` annidati, quindi
+l'albero è testo puro (`st.code`, stile comando `tree`) invece di
+sottocartelle collassabili — a queste profondità (2-3 livelli) resta
+comunque leggibile in un colpo d'occhio.
+
+**Bug da ricordare — chiavi widget senza lo scope del chiamante.** L'esploratore
+e' invocato piu' volte sulla stessa pagina (una volta sull'intera cartella
+materiale, una volta per ciascun articolo) e puo' capitare che due chiamate
+propongano in anteprima di default lo stesso file (es. il primo file
+alfabetico dell'intero albero e' anche il primo file della cartella del
+primo articolo). Il bottone di download dentro `_render_preview` usava
+`key=f"dg_dl_{path}"` — senza lo `state_key` del chiamante, due esploratori
+che risolvono sullo stesso path producevano la stessa key e Streamlit
+rifiutava il secondo con `StreamlitDuplicateElementKey` (mai visto nei test
+manuali precedenti perche' non era mai capitato che i default coincidessero;
+riprodotto e corretto durante il collaudo del checkpoint a step, vedi §3.9).
+Lezione generale: se una funzione di rendering puo' essere chiamata piu'
+volte nella stessa pagina, **ogni** key al suo interno deve includere
+l'identificatore del chiamante, non solo dati che sembrano "abbastanza
+specifici" (un path di file non e' unico se due chiamate lo raggiungono
+entrambe).
+
+### 3.9 Pipeline a step con checkpoint (2026-07-13)
+Il PDF si divide concettualmente in sezioni — pre-articoli (copertina,
+sommario), un blocco per ciascun articolo, post-articoli (non ancora
+controllato) — e i controlli si eseguono in due fasi separate da un
+checkpoint di validazione, non piu' tutti insieme:
+
+- **Step 1 — intestazione** (`core.pipeline.check_headers`): C0 (numero
+  rivista, pre-articoli) + C1 (titolo/autori/ruoli/Revisionato
+  da/Commissione) + foto autori (`check_author_photos`, spostato fuori da
+  `check_c3` — vedi sotto) per l'inizio di ciascun articolo. E' anche qui
+  che avviene il lavoro costoso — ingestione, parsing, estrazione PDF con
+  OCR, segmentazione — perche' e' un prerequisito di entrambi gli step e
+  va fatto una volta sola. Ritorna un `HeaderCheckState` che tiene aperto
+  il `PdfDoc` gia' estratto.
+- **Step 2 — corpo articolo** (`core.pipeline.check_articles`): C2 (testo
+  mancante) + C3 sulle sole immagini di contenuto con didascalie
+  (`check_content_images`), riusando il `PdfDoc` dello step 1 — nessuna
+  nuova estrazione/OCR. Chi possiede lo stato resta responsabile di
+  chiudere `state.pdf` quando non serve piu' (in `run_checks`, che
+  incatena i due step senza checkpoint per CLI/`evaluate.py`, lo si chiude
+  subito dopo; nella UI si chiude solo quando parte un nuovo step 1 o
+  cambia la cartella materiale, cosi' si puo' rilanciare lo step 2 piu'
+  volte sullo stesso step 1 senza rifare l'OCR).
+
+`core/checks/c3_immagini.py` e' stato diviso in due entry point pubblici
+oltre al vecchio `check_c3` (rimasto come scorciatoia combinata per uso non
+interattivo e test): `check_author_photos` (solo foto autore → `C1_FOTO`,
+usato nello step 1 perche' concettualmente e' un controllo di intestazione)
+e `check_content_images` (immagini di contenuto + didascalie → `C3_IMMAGINE`/
+`C3_DIDASCALIA`, step 2). La UI (`app.py`) chiama `check_headers` dietro il
+bottone "Verifica intestazioni", mostra i finding con un dataframe filtrato
+sui non-INFO, e solo dopo sblocca "4 · Controllo articoli" con il bottone
+"Verifica testo e immagini" che chiama `check_articles` sullo stato salvato
+in `st.session_state["header_state"]`.
+
+Nota sul sottotitolo: e' stato valutato e scartato durante questa sessione —
+nel materiale reale ispezionato non e' emerso un pattern strutturale
+affidabile (etichetta+valore su paragrafi separati, posizione fissa
+rispetto a "A cura di:") su cui costruire un'estrazione automatica senza
+rischiare falsi positivi.
 
 ---
 
@@ -239,7 +348,8 @@ soglie_ocr:         # pagine ricostruite via OCR (piu' permissive)
   titolo: 70         autore: 80         campi_articolo: 80
   frase_ok: 90        frase_warning: 75
 ocr:
-  engine: winocr      lingua: it
+  engine: auto        lingua: it          # auto sceglie unlimited-ocr se c'e' GPU
+  unlimited_ocr_url: http://localhost:8000/v1
 llm:
   triage: false
 ```
@@ -257,7 +367,7 @@ validate su un secondo campione.
 | Voce | Stato | Note |
 |---|---|---|
 | M1–M6 (fondamenta, C0–C3, output, UI) | ✅ Completo | Testato su fixture + 1 numero reale |
-| M7 — OCR fallback | 🟡 Parziale | `winocr` funzionante ma Windows-only; `tesseract`/`unlimited-ocr`/`claude` sono stub che sollevano `NotImplementedError` |
+| M7 — OCR fallback | 🟡 Parziale | `winocr` e `unlimited-ocr` funzionanti con selezione automatica in base alla GPU (`ocr.engine: auto`); `unlimited-ocr` mai testato contro un server vLLM/SGLang reale (solo mock); `tesseract`/`claude` restano stub che sollevano `NotImplementedError` |
 | M7 — triage LLM | 🟡 Scritto, spento | `llm/triage.py` completo, mai eseguito con una vera API key; nessun test |
 | Taratura soglie standard (`soglie`, non-OCR) | ❌ Non fatta | Serve un numero reale con **testo nativo** (InDesign, non rasterizzato) per validarle secondo lo scenario originale della specifica |
 | Secondo numero reale di verifica | ❌ Non fatto | Le regole aggiunte (esclusione titolo da C2, varianti autore, soglie OCR) sono state derivate da **un solo** campione — rischio di overfitting a quel numero specifico |

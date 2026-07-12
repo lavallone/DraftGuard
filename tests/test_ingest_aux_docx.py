@@ -1,6 +1,5 @@
-from tests.conftest import make_articolo_docx, make_indice_docx
-
 from core.ingest import scan_material
+from tests.conftest import make_articolo_docx, make_indice_docx
 
 
 def test_aux_docx_excluded_from_auto_selection(tmp_path, config):

@@ -9,6 +9,12 @@ Pipeline a 3 livelli, dal piu' economico al piu' costoso:
 
 Didascalie: controllo soft (max WARNING) — presenza fuzzy, adiacenza al bbox
 dell'immagine, sequenza numerica per tipo (Fig. 1, 2, 3... senza buchi).
+
+La pipeline a step separa due usi dello stesso motore di matching:
+``check_author_photos`` (step 1, intestazione articolo: solo foto autore ->
+C1_FOTO) e ``check_content_images`` (step 2.2, corpo articolo: immagini di
+contenuto + didascalie -> C3_IMMAGINE/C3_DIDASCALIA). ``check_c3`` resta
+disponibile come scorciatoia combinata per uso non interattivo e test.
 """
 
 from __future__ import annotations
@@ -127,12 +133,17 @@ def template_match(needle: Image.Image, page_raster: Image.Image) -> bool:
 
 def _load_material_images(folder: ArticleFolder, source: ArticleSource | None,
                           findings: FindingCollector,
-                          article_no: int) -> list[MaterialImage]:
-    items: list[MaterialImage] = []
-    sources = [(p, "content") for p in folder.content_images]
-    sources += [(p, "author") for p in folder.author_photos]
-    if source is not None:
+                          article_no: int,
+                          kinds: frozenset[str]) -> list[MaterialImage]:
+    sources: list[tuple[Path, str]] = []
+    if "content" in kinds:
+        sources += [(p, "content") for p in folder.content_images]
+    if "author" in kinds:
+        sources += [(p, "author") for p in folder.author_photos]
+    if "embedded" in kinds and source is not None:
         sources += [(p, "embedded") for p in source.embedded_images]
+
+    items: list[MaterialImage] = []
     for path, kind in sources:
         img = load_image(path)
         if img is None:
@@ -157,15 +168,54 @@ def _load_material_images(folder: ArticleFolder, source: ArticleSource | None,
     return deduped
 
 
+_AUTHOR_ONLY = frozenset({"author"})
+_CONTENT_KINDS = frozenset({"content", "embedded"})
+_ALL_KINDS = _AUTHOR_ONLY | _CONTENT_KINDS
+
+
+def check_author_photos(entry: IndexEntry, source: ArticleSource | None,
+                        folder: ArticleFolder | None, rng: ArticleRange,
+                        pdf: PdfDoc, config: Config,
+                        findings: FindingCollector) -> None:
+    """Step 1 (intestazione articolo): solo le foto autore -> C1_FOTO.
+    Separata dalle immagini di contenuto perche' appartiene al controllo
+    "intestazione" (titolo/autori/foto), da validare prima di passare al
+    corpo dell'articolo (testo/immagini, step 2)."""
+    _check_images(entry, source, folder, rng, pdf, config, findings,
+                 kinds=_AUTHOR_ONLY, check_captions=False)
+
+
+def check_content_images(entry: IndexEntry, source: ArticleSource | None,
+                         folder: ArticleFolder | None, rng: ArticleRange,
+                         pdf: PdfDoc, config: Config,
+                         findings: FindingCollector) -> None:
+    """Step 2.2 (corpo articolo): immagini di contenuto + didascalie ->
+    C3_IMMAGINE, C3_DIDASCALIA."""
+    _check_images(entry, source, folder, rng, pdf, config, findings,
+                 kinds=_CONTENT_KINDS, check_captions=True)
+
+
 def check_c3(entry: IndexEntry, source: ArticleSource | None,
              folder: ArticleFolder | None, rng: ArticleRange, pdf: PdfDoc,
              config: Config, findings: FindingCollector) -> None:
+    """Foto autore + immagini di contenuto + didascalie in un solo passo
+    (comodo per uso non interattivo / test); la pipeline a step separa
+    ``check_author_photos`` (step 1) da ``check_content_images`` (step 2.2)."""
+    _check_images(entry, source, folder, rng, pdf, config, findings,
+                 kinds=_ALL_KINDS, check_captions=True)
+
+
+def _check_images(entry: IndexEntry, source: ArticleSource | None,
+                  folder: ArticleFolder | None, rng: ArticleRange,
+                  pdf: PdfDoc, config: Config, findings: FindingCollector,
+                  kinds: frozenset[str], check_captions: bool) -> None:
     soglie = config.soglie
     article_no = entry.article_no
     if folder is None:
         return
 
-    material = _load_material_images(folder, source, findings, article_no)
+    material = _load_material_images(folder, source, findings, article_no,
+                                     kinds)
     all_pdf_images = pdf.extract_images()
     range_imgs = [p for p in all_pdf_images
                   if rng.start <= p.page <= rng.end]
@@ -218,7 +268,7 @@ def check_c3(entry: IndexEntry, source: ArticleSource | None,
         else:
             matched_pdf.append((item, match))
 
-    if source is not None:
+    if check_captions and source is not None:
         _check_captions(entry, source, rng, pdf, matched_pdf, config, findings)
 
 

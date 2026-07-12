@@ -30,7 +30,8 @@ from pathlib import Path
 
 import fitz
 
-from core.ingest import scan_material
+from core.ingest import is_aux_docx, scan_material
+from core.pdf_extract import is_raster_page
 from core.pipeline import run_checks
 
 _FINALE_RE = re.compile(r"^(rivista|quaderno)", re.IGNORECASE)
@@ -55,14 +56,7 @@ def extract_reviewer_comments(pdf_path: Path) -> list[dict]:
     comments: list[dict] = []
     with fitz.open(str(pdf_path)) as doc:
         for i, page in enumerate(doc):
-            area = page.rect.width * page.rect.height
-            covered = 0.0
-            for info in page.get_image_info():
-                rect = fitz.Rect(info["bbox"]) & page.rect
-                covered += max(0.0, rect.width * rect.height)
-            is_raster = area > 0 and covered / area >= 0.5
-
-            if is_raster:
+            if is_raster_page(page):
                 for block in page.get_text("blocks"):
                     text = " ".join(block[4].split())
                     if len(text) >= _MIN_COMMENT_LEN:
@@ -97,12 +91,7 @@ def make_clean_copy(prima: Path, out_dir: Path) -> Path:
         for page in doc:
             for annot in list(page.annots() or []):
                 page.delete_annot(annot)
-            area = page.rect.width * page.rect.height
-            covered = 0.0
-            for info in page.get_image_info():
-                rect = fitz.Rect(info["bbox"]) & page.rect
-                covered += max(0.0, rect.width * rect.height)
-            if area <= 0 or covered / area < 0.5:
+            if not is_raster_page(page):
                 continue
             blocks = [b for b in page.get_text("blocks") if b[4].strip()]
             for block in blocks:
@@ -117,13 +106,12 @@ def auto_docx_overrides(materiale_dir: Path) -> dict[int, Path]:
     """Cartelle ancora ambigue dopo l'ingestione (piu' versioni dello stesso
     articolo): in valutazione si sceglie la piu' recente (in UI sceglierebbe
     l'utente)."""
-    from core.ingest import _AUX_DOCX_RE
     material = scan_material(materiale_dir)
     overrides: dict[int, Path] = {}
     for folder in material.articles:
         if folder.docx is None and folder.docx_candidates:
             primary = [p for p in folder.docx_candidates
-                       if not _AUX_DOCX_RE.search(p.stem)]
+                       if not is_aux_docx(p)]
             overrides[folder.article_no] = max(
                 primary or folder.docx_candidates,
                 key=lambda p: p.stat().st_mtime)

@@ -52,15 +52,36 @@ def _score_row(pdf: PdfDoc, norm_title: str) -> list[float]:
     return row
 
 
+def _anchor_row(pdf: PdfDoc, texts: list[str]) -> list[float] | None:
+    """Riga di aggancio da piu' stringhe d'intestazione (commissione,
+    revisionato, autori): per ogni pagina il massimo su tutte le stringhe.
+    Scarta i segnali troppo comuni (matchano forte su piu' pagine)."""
+    best: list[float] | None = None
+    for text in texts:
+        norm = normalize(text)
+        if len(norm) < 15:
+            continue
+        row = _score_row(pdf, norm)
+        if sum(1 for s in row if s >= _INDEX_PAGE_SCORE) > _ALT_MAX_HITS:
+            continue
+        best = row if best is None else [max(a, b) for a, b in zip(best, row)]
+    return best
+
+
 def _score_matrix(pdf: PdfDoc, entries: list[IndexEntry],
                   alt_titles: dict[int, str] | None,
+                  anchor_texts: dict[int, list[str]] | None,
                   ) -> tuple[list[list[float]], list[list[float]],
                              dict[int, list[float]]]:
-    """Score per (articolo, pagina). Oltre al titolo dell'indice si prova il
-    titolo del docx (osservato su materiale reale: la bozza puo' essere
-    impaginata col titolo del docx quando indice e articolo divergono).
+    """Score per (articolo, pagina). Tre segnali di aggancio:
+    - il titolo dell'indice (``primary``, fonte di verita');
+    - il titolo del docx (``alt_rows``): se la bozza aggancia SOLO con questo
+      la bozza usa un titolo diverso dall'indice → C1_TITOLO;
+    - i campi d'intestazione (commissione, revisionato, autori): agganciano
+      soltanto, non emettono mai C1_TITOLO. Sulle pagine rasterizzate l'OCR
+      legge questi campi (corpo testo) meglio dei titoli in font display.
 
-    Ritorna (matrice combinata, matrice solo-indice, righe alternative)."""
+    Ritorna (matrice combinata, matrice solo-indice, righe titolo-docx)."""
     primary = [_score_row(pdf, normalize(e.title)) for e in entries]
 
     # un "titolo" docx condiviso da piu' articoli e' il nome di una rubrica
@@ -70,23 +91,29 @@ def _score_matrix(pdf: PdfDoc, entries: list[IndexEntry],
     shared = {t for t in norm_alts if t and norm_alts.count(t) > 1}
 
     alt_rows: dict[int, list[float]] = {}
+    anchor_rows: dict[int, list[float]] = {}
     for i, entry in enumerate(entries):
         norm_alt = norm_alts[i]
-        if (len(norm_alt) < 15 or norm_alt == normalize(entry.title)
-                or norm_alt in shared):
-            continue
-        row = _score_row(pdf, norm_alt)
-        # non discriminante se matcha forte su troppe pagine
-        # (testatine di sezione, nome rivista): inutile come aggancio
-        if sum(1 for s in row if s >= _INDEX_PAGE_SCORE) > _ALT_MAX_HITS:
-            continue
-        alt_rows[i] = row
+        if (norm_alt and len(norm_alt) >= 15
+                and norm_alt != normalize(entry.title)
+                and norm_alt not in shared):
+            row = _score_row(pdf, norm_alt)
+            # non discriminante se matcha forte su troppe pagine
+            # (testatine di sezione, nome rivista): inutile come aggancio
+            if sum(1 for s in row if s >= _INDEX_PAGE_SCORE) <= _ALT_MAX_HITS:
+                alt_rows[i] = row
 
-    combined = [
-        [max(score, alt_rows[i][j]) if i in alt_rows else score
-         for j, score in enumerate(row)]
-        for i, row in enumerate(primary)
-    ]
+        anchor = _anchor_row(pdf, (anchor_texts or {}).get(entry.article_no) or [])
+        if anchor is not None:
+            anchor_rows[i] = anchor
+
+    combined = []
+    for i, row in enumerate(primary):
+        merged = list(row)
+        for extra in (alt_rows.get(i), anchor_rows.get(i)):
+            if extra is not None:
+                merged = [max(a, b) for a, b in zip(merged, extra)]
+        combined.append(merged)
     return combined, primary, alt_rows
 
 
@@ -110,7 +137,6 @@ def _best_ascending_assignment(matrix: list[list[float]],
     soglia compatibile con l'ordine)."""
     n_entries = len(matrix)
     n_pages = len(matrix[0]) if matrix else 0
-    NEG = float("-inf")
 
     # dp[i][p] = miglior valore per i primi i articoli usando pagine < p
     dp = [[0.0] * (n_pages + 1) for _ in range(n_entries + 1)]
@@ -151,11 +177,16 @@ def _best_ascending_assignment(matrix: list[list[float]],
 
 def segment(pdf: PdfDoc, entries: list[IndexEntry], config: Config,
             findings: FindingCollector,
-            alt_titles: dict[int, str] | None = None) -> dict[int, ArticleRange]:
-    """``alt_titles``: titolo del docx per articolo (fallback di aggancio;
-    se un articolo aggancia SOLO col titolo del docx viene emesso un ERROR
-    C1_TITOLO: l'indice non corrisponde all'impaginato)."""
-    matrix, primary, alt_rows = _score_matrix(pdf, entries, alt_titles)
+            alt_titles: dict[int, str] | None = None,
+            anchor_texts: dict[int, list[str]] | None = None,
+            ) -> dict[int, ArticleRange]:
+    """``alt_titles``: titolo del docx per articolo (fallback di aggancio; se
+    un articolo aggancia SOLO col titolo del docx → ERROR C1_TITOLO: l'indice
+    non corrisponde all'impaginato). ``anchor_texts``: campi d'intestazione
+    per articolo (commissione, revisionato, autori) — agganciano soltanto,
+    utili quando il titolo in font display e' illeggibile all'OCR."""
+    matrix, primary, alt_rows = _score_matrix(
+        pdf, entries, alt_titles, anchor_texts)
     # le pagine-indice (sommario, strilli) si riconoscono dai titoli
     # DELL'INDICE: i titoli docx non devono creare esclusioni
     excluded = _index_pages(primary, pdf.page_count)

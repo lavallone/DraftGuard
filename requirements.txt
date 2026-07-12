@@ -11,9 +11,12 @@ PyYAML>=6.0            # config.yaml
 Jinja2>=3.1            # report HTML
 streamlit>=1.35        # frontend locale
 pandas>=2.0            # tabelle frontend
+mammoth>=1.7           # anteprima docx (esploratore file, frontend)
 pytest>=8.0            # test
+requests>=2.31         # client OCR unlimited-ocr (server OpenAI-compatibile)
 winocr>=0.0.14 ; sys_platform == "win32"   # OCR fallback (Windows.Media.Ocr)
 # --- opzionali (fase 2) ---
 # anthropic            # triage LLM dei warning
 # pytesseract          # OCR fallback CPU
-# unlimited-ocr: via server vLLM/SGLang esterno (richiede GPU NVIDIA), non via pip qui
+# unlimited-ocr: server vLLM/SGLang esterno (richiede GPU NVIDIA), non via pip
+#   qui — vedi ocr/fallback.py:UnlimitedOcrEngine, si collega via HTTP

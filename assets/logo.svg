@@ -1,0 +1,72 @@
+<svg width="256" height="256" viewBox="0 0 256 256" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <!-- DraftGuard: la guardia della bozza. Un omino col berretto da guardia
+       sbuca da dietro il documento e lo ispeziona con la lente: le righe
+       gia' verificate hanno la spunta verde, quella sotto esame e'
+       evidenziata in ambra (il finding). -->
+  <defs>
+    <clipPath id="lens">
+      <circle cx="138" cy="143" r="17"/>
+    </clipPath>
+  </defs>
+
+  <!-- scudo di sfondo (tinta unita: rende uguale su ogni renderer) -->
+  <path d="M128 14 L222 46 V122 C222 184 184 226 128 242 C72 226 34 184 34 122 V46 Z"
+        fill="#2A5580"/>
+  <path d="M128 14 L222 46 V122 C222 184 184 226 128 242 C72 226 34 184 34 122 V46 Z"
+        fill="none" stroke="#0E2438" stroke-width="4"/>
+
+  <!-- l'omino: testa che sbuca da dietro il documento -->
+  <circle cx="128" cy="70" r="27" fill="#FFDDB6" stroke="#0E2438" stroke-width="3.5"/>
+  <!-- berretto da guardia -->
+  <path d="M104 60 Q104 34 128 34 Q152 34 152 60 Z" fill="#3C74A6"
+        stroke="#0E2438" stroke-width="3.5"/>
+  <rect x="99" y="55" width="58" height="11" rx="5.5" fill="#16324F"
+        stroke="#0E2438" stroke-width="3"/>
+  <circle cx="128" cy="60.5" r="4.5" fill="#F5A623"/>
+  <!-- faccia sorridente -->
+  <circle cx="117" cy="75" r="3.6" fill="#16324F"/>
+  <circle cx="139" cy="75" r="3.6" fill="#16324F"/>
+  <circle cx="118.3" cy="73.7" r="1.2" fill="#FFFFFF"/>
+  <circle cx="140.3" cy="73.7" r="1.2" fill="#FFFFFF"/>
+  <path d="M118 84 Q128 92 138 84" fill="none" stroke="#16324F"
+        stroke-width="3.5" stroke-linecap="round"/>
+  <circle cx="108" cy="82" r="4.2" fill="#F5A623" opacity="0.3"/>
+  <circle cx="148" cy="82" r="4.2" fill="#F5A623" opacity="0.3"/>
+
+  <!-- il documento (la bozza) -->
+  <rect x="62" y="100" width="132" height="104" rx="9" fill="#F8F9FA"
+        stroke="#0E2438" stroke-width="3.5"/>
+
+  <!-- righe del testo: la prima e' gia' verificata (spunta verde) -->
+  <rect x="78" y="113" width="80" height="7" rx="3.5" fill="#8FA3B5"/>
+  <circle cx="171" cy="116.5" r="7" fill="#2EA043" stroke="#0E2438" stroke-width="2.5"/>
+  <path d="M167.5 116.5 L170 119.2 L175 113.8" fill="none" stroke="#FFFFFF"
+        stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- la riga sotto esame: il finding evidenziato -->
+  <rect x="74" y="132" width="104" height="13" rx="5.5" fill="#F5A623" opacity="0.35"/>
+  <rect x="78" y="135" width="72" height="7" rx="3.5" fill="#D98E12"/>
+
+  <!-- altre righe ancora da controllare -->
+  <rect x="78" y="155" width="92" height="7" rx="3.5" fill="#8FA3B5"/>
+  <rect x="78" y="170" width="72" height="7" rx="3.5" fill="#8FA3B5"/>
+  <rect x="78" y="185" width="86" height="7" rx="3.5" fill="#8FA3B5"/>
+
+  <!-- manico della lente (sotto la mano destra, che lo impugna) -->
+  <line x1="174" y1="103" x2="149" y2="130" stroke="#0E2438" stroke-width="7"
+        stroke-linecap="round"/>
+
+  <!-- manine che si aggrappano al bordo -->
+  <circle cx="80" cy="100" r="8" fill="#FFDDB6" stroke="#0E2438" stroke-width="3"/>
+  <circle cx="176" cy="100" r="8" fill="#FFDDB6" stroke="#0E2438" stroke-width="3"/>
+
+  <!-- lente d'ingrandimento sulla riga in esame -->
+  <g clip-path="url(#lens)">
+    <rect x="117" y="129" width="46" height="20" rx="8" fill="#F5A623" opacity="0.45"/>
+    <rect x="121" y="134" width="34" height="11" rx="5.5" fill="#D98E12"/>
+  </g>
+  <circle cx="138" cy="143" r="17" fill="#BFD7EA" opacity="0.25"/>
+  <circle cx="138" cy="143" r="17" fill="none" stroke="#16324F" stroke-width="5.5"/>
+  <path d="M129 136 Q132 130 138 129" fill="none" stroke="#FFFFFF"
+        stroke-width="3" stroke-linecap="round" opacity="0.8"/>
+</svg>

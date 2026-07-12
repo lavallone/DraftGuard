@@ -1,3 +1,5 @@
+import docx
+
 from core.parse_articolo import parse_articolo
 from tests.conftest import make_articolo_docx
 
@@ -34,6 +36,29 @@ def test_table_text_preserved_in_order(tmp_path, config):
     idx_cell = source.paragraphs.index("Cella A1")
     assert idx_cell > idx_para
     assert "Cella B2" in source.paragraphs
+
+
+def test_title_not_confused_with_label_value_on_next_paragraph(tmp_path, config):
+    """Caso reale (Q2_25 art. 3): 'Commissione:' su un paragrafo e il nome
+    della commissione sul successivo. Il valore non deve rubare il posto al
+    titolo vero, che segue subito dopo."""
+    path = tmp_path / "articolo.docx"
+    document = docx.Document()
+    document.add_paragraph("A cura di:")
+    document.add_paragraph("Ing. Lavinia degli Abbati,")
+    document.add_paragraph("Ing. Andrea Cardinali")
+    document.add_paragraph("Revisionato da:")
+    document.add_paragraph("Ing. Andrea Spinosa")
+    document.add_paragraph("Commissione:")
+    document.add_paragraph("Mobilità elettrica e sostenibile")
+    document.add_paragraph("La mobilità elettrica in Italia: stato e prospettive")
+    document.add_paragraph("Panorama della mobilità elettrica in Italia.")
+    document.save(str(path))
+
+    source = parse_articolo(path, config)
+    assert source.commissione == "Mobilità elettrica e sostenibile"
+    assert source.revisionato_da == "Ing. Andrea Spinosa"
+    assert source.title_guess == "La mobilità elettrica in Italia: stato e prospettive"
 
 
 def test_embedded_images_none(tmp_path, config):

@@ -100,26 +100,45 @@ def parse_articolo(path: str | Path, config: Config,
     texts = _iter_body_texts(document)
     source = ArticleSource(path=path)
 
-    def next_nonempty(i: int) -> str | None:
-        for t in texts[i + 1:i + 3]:
-            if t.strip():
-                return t.strip()
+    # indici dei paragrafi "consumati" come valore di un'etichetta
+    # (Revisionato da:/Commissione: su un paragrafo, valore sul successivo):
+    # vanno esclusi dal titolo tanto quanto l'etichetta stessa, altrimenti
+    # il valore (es. il nome della commissione) viene scambiato per titolo
+    value_indices: set[int] = set()
+
+    def next_nonempty_idx(i: int) -> int | None:
+        for j in range(i + 1, min(i + 3, len(texts))):
+            if texts[j].strip():
+                return j
         return None
+
+    def resolve_label_value(i: int, inline: str) -> str | None:
+        """Valore di un'etichetta a due punti: sulla stessa riga se presente,
+        altrimenti sul primo paragrafo non vuoto successivo (e ne segna
+        l'indice come consumato, cosi' non diventa un falso titolo)."""
+        if inline.strip():
+            return inline.strip()
+        idx = next_nonempty_idx(i)
+        if idx is None:
+            return None
+        value_indices.add(idx)
+        return texts[idx].strip()
 
     for i, text in enumerate(texts):
         m = REVISIONATO_RE.search(text)
         if m and source.revisionato_da is None:
-            source.revisionato_da = m.group(1).strip() or next_nonempty(i)
+            source.revisionato_da = resolve_label_value(i, m.group(1))
         m = COMMISSIONE_RE.search(text)
         if m and source.commissione is None:
-            source.commissione = m.group(1).strip() or next_nonempty(i)
+            source.commissione = resolve_label_value(i, m.group(1))
 
         if caption_re.match(text):
             source.didascalie.append(text)
 
         is_head_meta = (A_CURA_DI_RE.match(text)
                         or REVISIONATO_RE.search(text)
-                        or COMMISSIONE_RE.search(text))
+                        or COMMISSIONE_RE.search(text)
+                        or i in value_indices)
         if (i < _HEAD_PARAGRAPHS and len(text) <= _MAX_AUTHOR_LINE
                 and role_re.match(text)):
             source.author_lines.append(text)
